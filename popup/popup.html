@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>WaveFlare</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <div id="cursor-glow" aria-hidden="true"></div>
+    <main class="card">
+      <header class="hero">
+        <p class="eyebrow">WAVEFLARE</p>
+        <h1>Audio-Reactive Visualizer</h1>
+        <p class="sub">Bars that dance. Vibes that glow.</p>
+      </header>
+
+      <section class="status-row">
+        <span id="status-pill" class="pill idle">Idle</span>
+        <button id="toggle-btn" class="btn primary" type="button">Start Visualizer</button>
+      </section>
+
+      <section class="grid">
+        <label class="field">
+          <span>Theme</span>
+          <select id="theme">
+            <option value="waveflare">WaveFlare</option>
+            <option value="aurora">Aurora Ice</option>
+            <option value="ember">Ember Rush</option>
+            <option value="monochrome">Monochrome</option>
+          </select>
+        </label>
+
+        <label class="field">
+          <span>Preset</span>
+          <select id="preset">
+            <option value="balanced">Balanced</option>
+            <option value="cinematic">Cinematic</option>
+            <option value="punch">Punch</option>
+          </select>
+        </label>
+      </section>
+
+      <section class="stack">
+        <label class="range-field">
+          <span>Density <strong id="density-value"></strong></span>
+          <input id="barDensity" type="range" min="24" max="144" step="2" />
+        </label>
+
+        <label class="range-field">
+          <span>Intensity <strong id="intensity-value"></strong></span>
+          <input id="intensity" type="range" min="0.5" max="2" step="0.05" />
+        </label>
+
+        <label class="range-field">
+          <span>Glow <strong id="glow-value"></strong></span>
+          <input id="glow" type="range" min="0" max="1.8" step="0.05" />
+        </label>
+
+        <label class="range-field">
+          <span>Y Position <strong id="yPosition-value"></strong></span>
+          <input id="yPosition" type="range" min="40" max="95" step="1" />
+        </label>
+      </section>
+
+      <section class="checks">
+        <label><input id="allowCaptureFallback" type="checkbox" /> Capture fallback (no media tags)</label>
+        <label><input id="mirror" type="checkbox" /> Mirror bars from center</label>
+        <label><input id="reflection" type="checkbox" /> Reflection layer</label>
+        <label><input id="blackout" type="checkbox" /> Full-screen visualizer mode</label>
+      </section>
+
+      <footer class="foot">
+        <button id="open-options" class="btn ghost" type="button">Advanced settings</button>
+        <button id="report-bug" class="btn ghost" type="button">Report a bug</button>
+      </footer>
+    </main>
+
+    <script src="popup.js"></script>
+    <script src="cursor-fx.js"></script>
+  </body>
+</html>

@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>WaveFlare Settings</title>
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <div id="cursor-glow" aria-hidden="true"></div>
+    <main class="layout">
+      <header class="hero">
+        <p class="eyebrow">WAVEFLARE</p>
+        <h1>Advanced Settings</h1>
+        <p>Customize visuals, fallback behavior, and motion profile.</p>
+      </header>
+
+      <section class="panel two-col">
+        <label class="field">
+          <span>Theme</span>
+          <select id="theme">
+            <option value="waveflare">WaveFlare</option>
+            <option value="aurora">Aurora Ice</option>
+            <option value="ember">Ember Rush</option>
+            <option value="monochrome">Monochrome</option>
+          </select>
+        </label>
+
+        <label class="field">
+          <span>Preset</span>
+          <select id="preset">
+            <option value="balanced">Balanced</option>
+            <option value="cinematic">Cinematic</option>
+            <option value="punch">Punch</option>
+          </select>
+        </label>
+      </section>
+
+      <section class="panel">
+        <h2>Behavior</h2>
+        <label><input id="allowCaptureFallback" type="checkbox" /> Use tab capture fallback when media tags are missing</label>
+        <label><input id="mirror" type="checkbox" /> Mirror bars from center</label>
+        <label><input id="reflection" type="checkbox" /> Show reflection beneath bars</label>
+        <label><input id="blackout" type="checkbox" /> Full-screen visualizer blackout mode</label>
+      </section>
+
+      <section class="panel">
+        <h2>Visual Controls</h2>
+        <label class="range-field">
+          <span>Bar density <strong id="barDensity-value"></strong></span>
+          <input id="barDensity" type="range" min="24" max="144" step="2" />
+        </label>
+        <label class="range-field">
+          <span>Intensity <strong id="intensity-value"></strong></span>
+          <input id="intensity" type="range" min="0.5" max="2" step="0.05" />
+        </label>
+        <label class="range-field">
+          <span>Glow <strong id="glow-value"></strong></span>
+          <input id="glow" type="range" min="0" max="1.8" step="0.05" />
+        </label>
+        <label class="range-field">
+          <span>Smoothing <strong id="smoothing-value"></strong></span>
+          <input id="smoothing" type="range" min="0.65" max="0.96" step="0.01" />
+        </label>
+        <label class="range-field">
+          <span>Y Position <strong id="yPosition-value"></strong></span>
+          <input id="yPosition" type="range" min="40" max="95" step="1" />
+        </label>
+      </section>
+
+      <section class="panel actions">
+        <span id="save-status">Saved</span>
+        <button id="reset" type="button">Reset to defaults</button>
+      </section>
+
+      <footer class="brand-footer">
+        <div class="brand-mark">
+          <img src="../icons/icon-48.png" alt="WaveFlare" width="40" height="40" />
+          <div class="brand-text">
+            <span class="brand-name">WaveFlare</span>
+            <span class="brand-tag">Audio-reactive visualizer for your browser</span>
+          </div>
+        </div>
+        <nav class="brand-links">
+          <a href="https://chromewebstore.google.com/" target="_blank" rel="noopener">Rate us ★</a>
+          <a href="https://mak-thevar.dev/contact" target="_blank" rel="noopener">Contact</a>
+          <a id="options-report-bug" href="#">Report a bug</a>
+        </nav>
+        <p class="brand-version">
+          Made by <a href="https://mak-thevar.dev" target="_blank" rel="noopener" class="brand-author">Mak Thevar</a>
+          · v<span id="brand-version"></span>
+        </p>
+      </footer>
+    </main>
+
+    <script src="options.js"></script>
+    <script src="cursor-fx.js"></script>
+  </body>
+</html>

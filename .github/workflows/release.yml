@@ -1,0 +1,80 @@
+name: Release WaveFlare
+
+# Triggers on a version tag (e.g. v1.0.0) or manual dispatch.
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Inject analytics credentials
+        env:
+          GA_ID: ${{ secrets.GA_ID }}
+          GA_SECRET: ${{ secrets.GA_SECRET }}
+        run: |
+          if [ -z "$GA_ID" ] || [ -z "$GA_SECRET" ]; then
+            echo "::warning::GA_ID / GA_SECRET secrets not set — analytics stays disabled in this build."
+          fi
+          # Replace placeholders in config.js with the real secret values.
+          # Uses a Node one-liner so special characters in keys are handled safely.
+          node -e '
+            const fs = require("fs");
+            const p = "config.js";
+            let s = fs.readFileSync(p, "utf8");
+            s = s.replace("__GA_ID__", process.env.GA_ID || "__GA_ID__");
+            s = s.replace("__GA_SECRET__", process.env.GA_SECRET || "__GA_SECRET__");
+            fs.writeFileSync(p, s);
+          '
+
+      - name: Package extension
+        run: |
+          # Zip everything except repo-only files.
+          zip -r waveflare.zip . \
+            -x ".git/*" \
+            -x ".github/*" \
+            -x "docs/*" \
+            -x "*.md" \
+            -x ".gitignore" \
+            -x "LICENSE"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: waveflare-extension
+          path: waveflare.zip
+
+      - name: Attach zip to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: waveflare.zip
+
+  # Optional: auto-publish to the Chrome Web Store.
+  # Uncomment and add the four CWS secrets to enable.
+  #
+  #   publish:
+  #     needs: package
+  #     runs-on: ubuntu-latest
+  #     if: startsWith(github.ref, 'refs/tags/')
+  #     steps:
+  #       - uses: actions/download-artifact@v4
+  #         with:
+  #           name: waveflare-extension
+  #       - name: Upload & publish to Chrome Web Store
+  #         uses: mnao305/chrome-extension-upload@v5.0.0
+  #         with:
+  #           file-path: waveflare.zip
+  #           extension-id: ${{ secrets.CWS_EXTENSION_ID }}
+  #           client-id: ${{ secrets.CWS_CLIENT_ID }}
+  #           client-secret: ${{ secrets.CWS_CLIENT_SECRET }}
+  #           refresh-token: ${{ secrets.CWS_REFRESH_TOKEN }}
