@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "WaveFlare",
-  "description": "Turn any browser tab into a live audio light show. Reactive bars, cinematic glow, and real-time frequency visuals \u2014 vibe to your music in full screen. Works with YouTube, Spotify, SoundCloud & more. 2026-ready audio visualizer.",
+  "description": "Audio-reactive visualizer: real-time frequency bars with cinematic glow for YouTube, Spotify, SoundCloud & more.",
   "version": "1.0.0",
   "icons": {
     "16": "icons/icon-16.png",
