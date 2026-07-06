@@ -8,8 +8,8 @@
 
 Real-time, audio-reactive frequency bars with cinematic glow — right on top of the music you're already playing.
 
-[![Manifest V3](https://img.shields.io/badge/Manifest-V3-4f7fff)](https://developer.chrome.com/docs/extensions/mv3/intro/)
-[![Chrome](https://img.shields.io/badge/Chrome-supported-46a35e)](#)
+[![Chrome Web Store](https://img.shields.io/badge/Chrome%20Web%20Store-install-4f7fff)](https://chromewebstore.google.com/detail/agaakblcgfcmhelmfaemhjihhddhpgog)
+[![Manifest V3](https://img.shields.io/badge/Manifest-V3-46a35e)](https://developer.chrome.com/docs/extensions/mv3/intro/)
 [![License](https://img.shields.io/badge/license-MIT-blue)](#license)
 
 <img src="docs/screenshots/hero.png" alt="WaveFlare visualizing music" width="720" />
@@ -53,8 +53,8 @@ WaveFlare overlays a smooth, mirrored equalizer on the page you're on and makes 
 ## Install
 
 ### From the Chrome Web Store
-<!-- Add the store link once published -->
-> Coming soon — [Chrome Web Store listing](#)
+
+**[➜ Install WaveFlare](https://chromewebstore.google.com/detail/agaakblcgfcmhelmfaemhjihhddhpgog)**
 
 ### From source (developer mode)
 
