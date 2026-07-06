@@ -12,7 +12,7 @@ Real-time, audio-reactive frequency bars with cinematic glow — right on top of
 [![Manifest V3](https://img.shields.io/badge/Manifest-V3-46a35e)](https://developer.chrome.com/docs/extensions/mv3/intro/)
 [![License](https://img.shields.io/badge/license-MIT-blue)](#license)
 
-<img src="docs/screenshots/hero.png" alt="WaveFlare visualizing music" width="720" />
+<img src="docs/screenshots/hero.png" alt="WaveFlare visualizing music" width="1080" />
 
 <!-- SCREENSHOT: hero.png — visualizer running full-width over a music site -->
 
@@ -159,6 +159,12 @@ WaveFlare processes audio **entirely on your device**. It does not record, uploa
 - Web Audio API (`AnalyserNode`)
 - `chrome.tabCapture` + offscreen documents
 - Canvas 2D rendering
+
+## Contributing
+
+Contributions are welcome! Whether it's a bug report, a new theme, or support for a new music site — see [**CONTRIBUTING.md**](./CONTRIBUTING.md) for setup instructions and guidelines.
+
+If you find a security issue, please see [**SECURITY.md**](./SECURITY.md).
 
 ---
 
