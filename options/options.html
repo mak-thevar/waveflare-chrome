@@ -34,6 +34,15 @@
             <option value="punch">Punch</option>
           </select>
         </label>
+
+        <label class="field">
+          <span>Shape</span>
+          <select id="shape">
+            <option value="bars">Bars</option>
+            <option value="radial">Radial</option>
+            <option value="wave">Wave</option>
+          </select>
+        </label>
       </section>
 
       <section class="panel">
@@ -42,6 +51,7 @@
         <label><input id="mirror" type="checkbox" /> Mirror bars from center</label>
         <label><input id="reflection" type="checkbox" /> Show reflection beneath bars</label>
         <label><input id="blackout" type="checkbox" /> Full-screen visualizer blackout mode</label>
+        <label><input id="beatPulse" type="checkbox" /> Beat pulse — flash and pulse on detected beats</label>
       </section>
 
       <section class="panel">
@@ -65,6 +75,10 @@
         <label class="range-field">
           <span>Y Position <strong id="yPosition-value"></strong></span>
           <input id="yPosition" type="range" min="40" max="95" step="1" />
+        </label>
+        <label class="range-field">
+          <span>Beat sensitivity <strong id="beatSensitivity-value"></strong></span>
+          <input id="beatSensitivity" type="range" min="0.5" max="1.5" step="0.05" />
         </label>
       </section>
 
