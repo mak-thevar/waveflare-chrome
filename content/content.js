@@ -19,7 +19,10 @@
     mirror: true,
     reflection: true,
     blackout: false,
-    yPosition: 84
+    yPosition: 84,
+    shape: "bars",
+    beatPulse: true,
+    beatSensitivity: 1
   };
 
   const THEMES = {
@@ -103,6 +106,16 @@
       this.gap = 2;
       this.barsPerSide = 48;
       this.peaks = new Float32Array(this.barsPerSide);
+
+      // beat detection state
+      this.energyHist = new Float32Array(90);   // ~1.5s baseline: long enough for a stable stddev
+      this.energyIdx = 0;
+      this.energyFill = 0;
+      this.pulse = 0;
+      this.lastBeatAt = 0;
+      this.lastLevel = 0;
+      this.rings = [];
+      this.particles = [];
       this.resizeListener = () => this.resize();
 
       this.canvas.style.cssText = [
@@ -140,6 +153,8 @@
 
     applyCanvasMode() {
       this.canvas.style.mixBlendMode = this.settings.blackout ? "normal" : "screen";
+      // blackout hides the page, so swallow clicks — user can't see what they'd hit
+      this.canvas.style.pointerEvents = this.settings.blackout ? "auto" : "none";
     }
 
     resize() {
@@ -183,13 +198,17 @@
         return;
       }
 
-      const intensity = clampNumber(this.settings.intensity, 0.5, 2);
-      const glowScale = clampNumber(this.settings.glow, 0, 1.8);
-
       const bass = avgBand(bins, 0.01, 0.08);
       const mids = avgBand(bins, 0.08, 0.28);
       const highs = avgBand(bins, 0.28, 0.75);
       const energy = clampNumber((bass * 0.45 + mids * 0.35 + highs * 0.2) / 255, 0, 1);
+
+      // the visual "bass" band is really ~200Hz-1.7kHz; kick fundamentals live in the bottom ~2%
+      this.detectBeat(avgBand(bins, 0, 0.02), time);
+      const beat = this.settings.beatPulse ? this.pulse : 0;
+
+      const intensity = clampNumber(this.settings.intensity, 0.5, 2) * (1 + beat * 0.25);
+      const glowScale = clampNumber(this.settings.glow, 0, 1.8) * (1 + beat * 0.7);
 
       // Theme-anchored hue: drifts within the theme's band, not the full rainbow
       const sat = this.theme.saturation;
@@ -197,22 +216,107 @@
       const baseHue = this.theme.hueBase + drift;
       const themedHue = (baseHue + 20) % 360;
 
-      this.ctx.fillStyle = this.settings.blackout ? "rgba(2, 4, 10, 0.94)" : `rgba(4, 8, 22, ${this.theme.trail})`;
+      // blackout still converges to opaque black over ~10 frames, but low alpha lets trails/smoke smear
+      this.ctx.fillStyle = this.settings.blackout ? "rgba(2, 4, 10, 0.35)" : `rgba(4, 8, 22, ${this.theme.trail})`;
       this.ctx.fillRect(0, 0, this.width, this.height);
 
-      const glow = this.ctx.createRadialGradient(
-        this.centerX,
-        this.baseline - this.maxBarHeight * 0.45,
-        0,
-        this.centerX,
-        this.baseline - this.maxBarHeight * 0.45,
-        this.maxBarHeight
-      );
-      glow.addColorStop(0, `hsla(${themedHue} ${sat}% 62% / ${0.12 + energy * 0.28 * glowScale})`);
-      glow.addColorStop(1, "rgba(0, 0, 0, 0)");
+      const shape = this.settings.shape || "bars";
+      const glowCY = shape === "radial" ? Math.floor(this.height * 0.5) : this.baseline - this.maxBarHeight * 0.45;
+      // fill the whole canvas: a rect smaller than the gradient circle crops it mid-alpha and leaves a hard line
+      const glowR = this.maxBarHeight * 1.1;
+      const glowA = glowScale * (0.12 + energy * 0.28);   // glow 0 MUST mean no bloom at all
+      const glow = this.ctx.createRadialGradient(this.centerX, glowCY, 0, this.centerX, glowCY, glowR);
+      glow.addColorStop(0, `hsla(${themedHue} ${sat}% 62% / ${glowA})`);
+      glow.addColorStop(0.35, `hsla(${themedHue} ${sat}% 62% / ${glowA * 0.45})`);
+      glow.addColorStop(0.7, `hsla(${themedHue} ${sat}% 62% / ${glowA * 0.12})`);
+      glow.addColorStop(1, `hsla(${themedHue} ${sat}% 62% / 0)`);
       this.ctx.fillStyle = glow;
-      this.ctx.fillRect(0, this.baseline - this.maxBarHeight, this.width, this.maxBarHeight * 1.45);
+      this.ctx.fillRect(0, 0, this.width, this.height);
 
+      // beat ripples/particles ride behind the shape; bars & wave burst from the baseline centre
+      this.drawBeatFx(this.centerX, shape === "radial" ? glowCY : this.baseline, sat);
+
+      const fx = { bins, energy, intensity, sat, baseHue, themedHue, time, bass, mids, highs };
+      if (shape === "radial") this.renderRadial(fx);
+      else if (shape === "wave") this.renderWave(fx);
+      else this.renderBars(fx);
+
+      if (beat > 0.01) this.drawBeatFlash(beat, sat, themedHue);
+
+      this.rafId = requestAnimationFrame((t) => this.render(t));
+    }
+
+    // ponytail: mean + k*stddev onset detection on the sub-bass band — no BPM tracking.
+    // Must be stddev-scaled, not a fixed ratio: mastered EDM is brickwalled and the analyser's
+    // own smoothing flattens transients, so a loud 4/4 kick only peaks ~25% over its own mean.
+    detectBeat(level, time) {
+      if (!this.settings.beatPulse) {
+        this.pulse = 0;
+        this.rings.length = 0;
+        this.particles.length = 0;
+        return;
+      }
+
+      // frame-rate independence: 144Hz laptops would otherwise decay everything 2.4x too fast
+      const dt = Math.min(64, time - (this.beatLastTime || time));
+      this.beatLastTime = time;
+      this.beatDt = dt;
+
+      const n = this.energyHist.length;
+      const warm = this.energyFill >= n;
+      let mean = 0;
+      let sd = 0;
+      if (warm) {
+        for (let i = 0; i < n; i += 1) mean += this.energyHist[i];
+        mean /= n;
+        for (let i = 0; i < n; i += 1) {
+          const d = this.energyHist[i] - mean;
+          sd += d * d;
+        }
+        sd = Math.sqrt(sd / n);
+      }
+      this.energyHist[this.energyIdx] = level;
+      this.energyIdx = (this.energyIdx + 1) % n;
+      this.energyFill += 1;
+
+      const rising = level >= this.lastLevel;
+      this.lastLevel = level;
+
+      const sens = clampNumber(this.settings.beatSensitivity, 0.5, 1.5);
+      const hit =
+        warm &&
+        rising &&
+        level > 18 &&                    // silence / room tone
+        level > mean * 1.06 &&           // flat already-loud bass, no transient
+        level > mean + (2.2 - sens) * sd &&
+        time - this.lastBeatAt > 200;    // 200ms refractory caps at 5 hits/sec
+
+      if (hit) {
+        this.lastBeatAt = time;
+        this.pulse = 1;
+        const hue = this.theme.hueBase + Math.random() * this.theme.hueRange;
+        if (this.rings.length < 6) {
+          this.rings.push({ r: 0, a: 1, hue, speed: 5 + level / 30 });
+        }
+        for (let k = 0; k < 6 && this.particles.length < 80; k += 1) {
+          const ang = Math.random() * Math.PI * 2;
+          const sp = 3 + Math.random() * 6;
+          this.particles.push({
+            x: 0,
+            y: 0,
+            vx: Math.cos(ang) * sp,
+            vy: Math.sin(ang) * sp,
+            life: 1,
+            size: 2 + Math.random() * 3,
+            hue: this.theme.hueBase + Math.random() * this.theme.hueRange
+          });
+        }
+      }
+
+      this.pulse = Math.max(0, this.pulse - dt / 280);
+    }
+
+    renderBars({ bins, energy, intensity, sat, baseHue, themedHue }) {
       const barGrad = this.ctx.createLinearGradient(0, this.baseline - this.maxBarHeight, 0, this.baseline + 10);
       barGrad.addColorStop(0, `hsla(${(baseHue + this.theme.hueRange * 0.3) % 360} ${sat}% ${this.theme.barTop}% / 0.96)`);
       barGrad.addColorStop(0.5, `hsla(${baseHue % 360} ${sat}% ${this.theme.barMid}% / 0.93)`);
@@ -257,14 +361,280 @@
         }
       }
 
-      this.ctx.strokeStyle = `hsla(${themedHue % 360} ${sat}% 74% / ${0.35 + energy * 0.4})`;
-      this.ctx.lineWidth = 1.5;
+      this.drawBaselineLine(energy, sat, themedHue);
+    }
+
+    renderRadial({ bins, energy, intensity, sat, baseHue, themedHue, time, bass, mids, highs }) {
+      const ctx = this.ctx;
+      const cx = this.centerX;
+      // ponytail: radial ignores yPosition — a centered circle reads best on every layout
+      const cy = Math.floor(this.height * 0.5);
+      const minR = Math.min(this.width, this.height) * 0.12;
+      const maxBL = Math.min(this.width, this.height) * 0.28;
+      const perSide = clampInt(this.settings.barDensity || 72, 24, 128);
+      const glowOn = clampNumber(this.settings.glow, 0, 1.8) > 0.25;
+
+      // band energies: fast attack so the core hits with the beat, smooth release
+      const chase = (prev, next) => prev + (next - prev) * (next > prev ? 0.6 : 0.2);
+      this.sBass = chase(this.sBass || 0, bass);
+      this.sMid = chase(this.sMid || 0, mids);
+      this.sTreble = chase(this.sTreble || 0, highs);
+      const bassN = this.sBass / 255;
+      const midN = this.sMid / 255;
+      const trebleN = this.sTreble / 255;
+
+      if (!this.rBars || this.rBars.length !== perSide) {
+        this.rBars = new Float32Array(perSide);
+        this.rPeaks = new Float32Array(perSide);
+      }
+
+      // slow accumulated trance spin (rate modulated, never the absolute angle)
+      const dt = Math.min(50, time - (this.radialLastTime || time));
+      this.radialLastTime = time;
+      this.radialRot = (this.radialRot || 0) + dt * 0.00002 * (1 + energy * 0.4);
+      const rot = this.radialRot - Math.PI / 2;
+
+      // ponytail: log frequency mapping assumes 44.1kHz — close enough at 48kHz too
+      const bc = bins.length;
+      const logIdx = (i, tot) => Math.min(Math.floor(((20 * Math.pow(1000, i / tot)) / 22050) * bc), bc - 1);
+      for (let i = 0; i < perSide; i += 1) {
+        const from = logIdx(i, perSide);
+        const to = Math.max(from + 1, logIdx(i + 1, perSide));
+        let sum = 0;
+        for (let j = from; j < to; j += 1) sum += bins[j];
+        const val = sum / (to - from);
+        // analyser already smooths (settings.smoothing) — snap up instantly, ease down
+        this.rBars[i] = val > this.rBars[i] ? val : this.rBars[i] + (val - this.rBars[i]) * 0.25;
+        this.rPeaks[i] = Math.max(this.rPeaks[i] - 1.4, this.rBars[i]);
+      }
+
+      // pulsing core
+      const pulseR = minR * (0.5 + bassN * 0.5 + this.pulse * 0.15);
+      const rg = ctx.createRadialGradient(cx, cy, pulseR * 0.3, cx, cy, pulseR * 1.8);
+      rg.addColorStop(0, `hsla(${baseHue % 360} ${sat}% 50% / ${0.15 + bassN * 0.3})`);
+      rg.addColorStop(0.5, `hsla(${(baseHue + this.theme.hueRange * 0.6) % 360} ${sat}% 50% / ${0.08 + bassN * 0.15})`);
+      rg.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = rg;
+      ctx.beginPath();
+      ctx.arc(cx, cy, pulseR * 1.8, 0, Math.PI * 2);
+      ctx.fill();
+      const cg = ctx.createRadialGradient(cx, cy, 0, cx, cy, pulseR);
+      cg.addColorStop(0, `hsla(${(baseHue + 350) % 360} ${sat}% 70% / ${0.6 + bassN * 0.4})`);
+      cg.addColorStop(0.6, `hsla(${baseHue % 360} ${sat}% 50% / ${0.3 + bassN * 0.3})`);
+      cg.addColorStop(1, "rgba(10, 10, 30, 0)");
+      ctx.fillStyle = cg;
+      ctx.beginPath();
+      ctx.arc(cx, cy, pulseR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // waveform-style inner ring (wobble from mids — capture mode has no time-domain data)
+      ctx.strokeStyle = `hsla(${themedHue % 360} ${sat}% 60% / ${0.3 + midN * 0.3})`;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      const ws = 96;
+      for (let i = 0; i <= ws; i += 1) {
+        const a = (i / ws) * Math.PI * 2;
+        const wob = Math.sin(a * 7 + time * 0.0015) * (2 + midN * 12);
+        const r = minR * 0.9 + wob;
+        const x = cx + Math.cos(a) * r;
+        const y = cy + Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.stroke();
+
+      // mirrored radial bars, gradient stroke + peak dots
+      const mirrored = this.settings.mirror !== false;
+      const angleStep = (Math.PI * 2) / (perSide * (mirrored ? 2 : 1));
+      const sides = mirrored ? 2 : 1;
+      ctx.lineCap = "round";
+      ctx.lineWidth = 3;
+      for (let i = 0; i < perSide; i += 1) {
+        const bl = (this.rBars[i] / 255) * maxBL * intensity;
+        const pl = (this.rPeaks[i] / 255) * maxBL * intensity;
+        const hue = (baseHue + (i / perSide) * 160) % 360;
+        for (let side = 0; side < sides; side += 1) {
+          const a = rot + (side === 0 ? 1 : -1) * i * angleStep;
+          const cos = Math.cos(a);
+          const sin = Math.sin(a);
+          const x1 = cx + cos * minR;
+          const y1 = cy + sin * minR;
+          const x2 = cx + cos * (minR + bl);
+          const y2 = cy + sin * (minR + bl);
+          const g = ctx.createLinearGradient(x1, y1, x2, y2);
+          g.addColorStop(0, `hsla(${hue} ${sat}% 50% / 0.9)`);
+          g.addColorStop(0.5, `hsla(${(hue + 30) % 360} ${sat}% 60% / 0.8)`);
+          g.addColorStop(1, `hsla(${(hue + 60) % 360} ${sat}% 70% / 0.3)`);
+          ctx.strokeStyle = g;
+          if (glowOn) {
+            ctx.shadowBlur = 12;
+            ctx.shadowColor = `hsla(${hue} ${sat}% 55% / 0.6)`;
+          }
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+          ctx.stroke();
+
+          if (pl > bl + 2) {
+            ctx.fillStyle = `hsla(${(hue + 40) % 360} ${sat}% 75% / 0.8)`;
+            ctx.beginPath();
+            ctx.arc(cx + cos * (minR + pl), cy + sin * (minR + pl), 1.5, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+      ctx.shadowBlur = 0;
+
+      // rotating dashed outer ring
+      ctx.strokeStyle = `hsla(${themedHue % 360} ${sat}% 50% / ${0.1 + trebleN * 0.15})`;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 8]);
+      ctx.lineDashOffset = -time * 0.03;
+      ctx.beginPath();
+      ctx.arc(cx, cy, minR + maxBL + 30, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    renderWave({ bins, energy, intensity, sat, baseHue, themedHue }) {
+      const ctx = this.ctx;
+      const points = clampInt(this.settings.barDensity || 72, 24, 144);
+      const spectrumCap = Math.floor(bins.length * 0.92);
+      const amp = this.maxBarHeight * 0.62 * intensity;
+      const startX = Math.floor(this.width * 0.05);
+      const step = (this.width * 0.9) / (points - 1);
+
+      const xs = new Float32Array(points);
+      const ys = new Float32Array(points);
+      for (let i = 0; i < points; i += 1) {
+        const idx = this.settings.mirror ? Math.min(Math.min(i, points - 1 - i) * 2, points - 1) : i;
+        const sample = sampleBucket(bins, idx, points, spectrumCap);
+        const eased = (sample / 255) ** 1.7;
+        xs[i] = startX + i * step;
+        ys[i] = this.baseline - (3 + eased * amp);
+      }
+
+      const tracePath = (flip) => {
+        ctx.beginPath();
+        const y0 = flip ? this.baseline + (this.baseline - ys[0]) * 0.35 : ys[0];
+        ctx.moveTo(xs[0], y0);
+        for (let i = 1; i < points; i += 1) {
+          const y = flip ? this.baseline + (this.baseline - ys[i]) * 0.35 : ys[i];
+          const yPrev = flip ? this.baseline + (this.baseline - ys[i - 1]) * 0.35 : ys[i - 1];
+          const mx = (xs[i - 1] + xs[i]) / 2;
+          ctx.quadraticCurveTo(xs[i - 1], yPrev, mx, (yPrev + y) / 2);
+        }
+        ctx.lineTo(xs[points - 1], flip ? this.baseline + (this.baseline - ys[points - 1]) * 0.35 : ys[points - 1]);
+      };
+
+      // soft fill under the curve
+      tracePath(false);
+      ctx.lineTo(xs[points - 1], this.baseline);
+      ctx.lineTo(xs[0], this.baseline);
+      ctx.closePath();
+      ctx.fillStyle = `hsla(${baseHue % 360} ${sat}% ${this.theme.barLow}% / 0.18)`;
+      ctx.fill();
+
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+
+      // wide halo stroke + thin bright stroke
+      tracePath(false);
+      ctx.strokeStyle = `hsla(${baseHue % 360} ${sat}% ${this.theme.barMid}% / ${0.2 + energy * 0.2})`;
+      ctx.lineWidth = 6;
+      ctx.stroke();
+      tracePath(false);
+      ctx.strokeStyle = `hsla(${(baseHue + this.theme.hueRange * 0.3) % 360} ${sat}% ${this.theme.barTop}% / 0.95)`;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      if (this.settings.reflection) {
+        tracePath(true);
+        ctx.strokeStyle = `hsla(${baseHue % 360} ${sat}% ${this.theme.barMid}% / ${this.theme.reflectionAlpha * 2})`;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+
+      this.drawBaselineLine(energy, sat, themedHue);
+    }
+
+    drawBeatFx(cx, cy, sat) {
+      const ctx = this.ctx;
+      const glowOn = clampNumber(this.settings.glow, 0, 1.8) > 0.25;
+      const r0 = Math.min(this.width, this.height) * 0.12;
+      const s = (this.beatDt || 16.7) / 16.7;   // motion per 60Hz-equivalent frame
+
+      for (let i = this.rings.length - 1; i >= 0; i -= 1) {
+        const rp = this.rings[i];
+        rp.r += rp.speed * s;
+        rp.a -= 0.015 * s;
+        if (rp.a <= 0) {
+          this.rings.splice(i, 1);
+          continue;
+        }
+        ctx.strokeStyle = `hsla(${rp.hue % 360} ${sat}% 60% / ${rp.a})`;
+        ctx.lineWidth = 2;
+        if (glowOn) {
+          ctx.shadowBlur = 15;
+          ctx.shadowColor = `hsla(${rp.hue % 360} ${sat}% 60% / ${rp.a})`;
+        }
+        ctx.beginPath();
+        ctx.arc(cx, cy, r0 + rp.r, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.shadowBlur = 0;
+
+      for (let i = this.particles.length - 1; i >= 0; i -= 1) {
+        const p = this.particles[i];
+        p.x += p.vx * s;
+        p.y += p.vy * s;
+        p.vx *= 1 - 0.03 * s;
+        p.vy *= 1 - 0.03 * s;
+        p.life -= 0.012 * s;
+        if (p.life <= 0) {
+          this.particles.splice(i, 1);
+          continue;
+        }
+        ctx.fillStyle = `hsla(${p.hue % 360} ${sat}% 60% / ${p.life})`;
+        if (glowOn) {
+          ctx.shadowBlur = 10;
+          ctx.shadowColor = `hsla(${p.hue % 360} ${sat}% 60% / ${p.life})`;
+        }
+        ctx.beginPath();
+        ctx.arc(cx + p.x, cy + p.y, p.size + p.life * 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.shadowBlur = 0;
+    }
+
+    // screen-edge bloom so a beat reads even when the bars are already dancing
+    drawBeatFlash(beat, sat, themedHue) {
+      const gn = Math.min(1.5, clampNumber(this.settings.glow, 0, 1.8) / 0.9);
+      if (gn <= 0) return;
+      const ctx = this.ctx;
+      const cy = Math.floor(this.height * 0.5);
+      const r = Math.max(this.width, this.height) * 0.75;
+      const g = ctx.createRadialGradient(this.centerX, cy, r * 0.32, this.centerX, cy, r);
+      g.addColorStop(0, `hsla(${themedHue % 360} ${sat}% 62% / 0)`);
+      g.addColorStop(1, `hsla(${themedHue % 360} ${sat}% 62% / ${beat * 0.22 * gn})`);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, this.width, this.height);
+    }
+
+    drawBaselineLine(energy, sat, themedHue) {
+      const beat = this.pulse;
+      this.ctx.strokeStyle = `hsla(${themedHue % 360} ${sat}% ${74 + beat * 20}% / ${Math.min(1, 0.35 + energy * 0.4 + beat * 0.5)})`;
+      this.ctx.lineWidth = 1.5 + beat * 3.5;
+      if (beat > 0.01 && clampNumber(this.settings.glow, 0, 1.8) > 0.25) {
+        this.ctx.shadowBlur = beat * 22;
+        this.ctx.shadowColor = `hsla(${themedHue % 360} ${sat}% 70% / ${beat})`;
+      }
       this.ctx.beginPath();
       this.ctx.moveTo(0, this.baseline + 1);
       this.ctx.lineTo(this.width, this.baseline + 1);
       this.ctx.stroke();
-
-      this.rafId = requestAnimationFrame((t) => this.render(t));
+      this.ctx.shadowBlur = 0;
     }
   }
 
@@ -380,6 +750,8 @@
     const host = window.location.hostname || "";
     return (
       host === "open.spotify.com" || host.endsWith(".spotify.com") ||
+      // YT Music holds its own MediaElementSource (loudness normalization) — element mode always throws
+      host === "music.youtube.com" ||
       host === "listen.tidal.com" ||
       host === "music.apple.com" ||
       host.endsWith(".pandora.com") ||
@@ -435,7 +807,7 @@
         graph = { audioCtx, source, analyser, data, readBins };
         MEDIA_GRAPH.set(media, graph);
       } catch (err) {
-        console.error("[WaveFlare] Failed to create audio graph:", err);
+        console.warn(`[WaveFlare] Audio graph failed (${err?.name || "Error"}: ${err?.message || err}) — falling back to tab capture if allowed`);
         return false;
       }
     }

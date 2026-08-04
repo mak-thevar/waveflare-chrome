@@ -13,7 +13,10 @@ const DEFAULT_SETTINGS = {
   mirror: true,
   reflection: true,
   blackout: false,
-  yPosition: 84
+  yPosition: 84,
+  shape: "bars",
+  beatPulse: true,
+  beatSensitivity: 1
 };
 
 // A preset is a shortcut that sets these slider values when selected.
@@ -34,6 +37,8 @@ const refs = {
   mirror: document.getElementById("mirror"),
   reflection: document.getElementById("reflection"),
   blackout: document.getElementById("blackout"),
+  shape: document.getElementById("shape"),
+  beatPulse: document.getElementById("beatPulse"),
   barDensity: document.getElementById("barDensity"),
   intensity: document.getElementById("intensity"),
   glow: document.getElementById("glow"),
@@ -79,6 +84,8 @@ function renderValues(settings) {
   refs.mirror.checked = !!settings.mirror;
   refs.reflection.checked = !!settings.reflection;
   refs.blackout.checked = !!settings.blackout;
+  refs.shape.value = settings.shape || "bars";
+  refs.beatPulse.checked = !!settings.beatPulse;
 
   refs.barDensity.value = String(settings.barDensity);
   refs.intensity.value = String(settings.intensity);
@@ -107,6 +114,9 @@ function readUi() {
     mirror: refs.mirror.checked,
     reflection: refs.reflection.checked,
     blackout: refs.blackout.checked,
+    shape: refs.shape.value,
+    beatPulse: refs.beatPulse.checked,
+    beatSensitivity: lastSaved.beatSensitivity,
     barDensity: Number(refs.barDensity.value),
     intensity: Number(refs.intensity.value),
     glow: Number(refs.glow.value),
@@ -187,7 +197,7 @@ refs.preset.addEventListener("change", () => {
 });
 
 // Manual slider changes switch preset label to "balanced" is confusing; leave preset as-is.
-for (const key of ["theme", "allowCaptureFallback", "mirror", "reflection", "blackout"]) {
+for (const key of ["theme", "allowCaptureFallback", "mirror", "reflection", "blackout", "shape", "beatPulse"]) {
   refs[key].addEventListener("change", () => {
     void save({ persist: true });
   });

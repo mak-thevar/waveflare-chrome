@@ -13,7 +13,10 @@ const DEFAULT_SETTINGS = {
   mirror: true,
   reflection: true,
   blackout: false,
-  yPosition: 84
+  yPosition: 84,
+  shape: "bars",
+  beatPulse: true,
+  beatSensitivity: 1
 };
 
 // A preset is a shortcut that sets these slider values when selected.
@@ -30,6 +33,9 @@ const refs = {
   mirror: document.getElementById("mirror"),
   reflection: document.getElementById("reflection"),
   blackout: document.getElementById("blackout"),
+  shape: document.getElementById("shape"),
+  beatPulse: document.getElementById("beatPulse"),
+  beatSensitivity: document.getElementById("beatSensitivity"),
   barDensity: document.getElementById("barDensity"),
   intensity: document.getElementById("intensity"),
   glow: document.getElementById("glow"),
@@ -41,7 +47,8 @@ const refs = {
   valueIntensity: document.getElementById("intensity-value"),
   valueGlow: document.getElementById("glow-value"),
   valueSmoothing: document.getElementById("smoothing-value"),
-  valueYPosition: document.getElementById("yPosition-value")
+  valueYPosition: document.getElementById("yPosition-value"),
+  valueBeatSensitivity: document.getElementById("beatSensitivity-value")
 };
 
 let statusTimer = 0;
@@ -62,6 +69,9 @@ function applyValues(settings) {
   refs.mirror.checked = !!settings.mirror;
   refs.reflection.checked = !!settings.reflection;
   refs.blackout.checked = !!settings.blackout;
+  refs.shape.value = settings.shape || "bars";
+  refs.beatPulse.checked = !!settings.beatPulse;
+  refs.beatSensitivity.value = String(settings.beatSensitivity);
   refs.barDensity.value = String(settings.barDensity);
   refs.intensity.value = String(settings.intensity);
   refs.glow.value = String(settings.glow);
@@ -73,6 +83,7 @@ function applyValues(settings) {
   refs.valueGlow.textContent = Number(settings.glow).toFixed(2);
   refs.valueSmoothing.textContent = Number(settings.smoothing).toFixed(2);
   refs.valueYPosition.textContent = `${Number(settings.yPosition).toFixed(0)}%`;
+  refs.valueBeatSensitivity.textContent = Number(settings.beatSensitivity).toFixed(2);
 }
 
 function readUi() {
@@ -83,6 +94,9 @@ function readUi() {
     mirror: refs.mirror.checked,
     reflection: refs.reflection.checked,
     blackout: refs.blackout.checked,
+    shape: refs.shape.value,
+    beatPulse: refs.beatPulse.checked,
+    beatSensitivity: Number(refs.beatSensitivity.value),
     barDensity: Number(refs.barDensity.value),
     intensity: Number(refs.intensity.value),
     glow: Number(refs.glow.value),
@@ -141,13 +155,13 @@ refs.preset.addEventListener("change", () => {
   void saveAndBroadcast({ persist: true });
 });
 
-for (const key of ["theme", "allowCaptureFallback", "mirror", "reflection", "blackout"]) {
+for (const key of ["theme", "allowCaptureFallback", "mirror", "reflection", "blackout", "shape", "beatPulse"]) {
   refs[key].addEventListener("change", () => {
     void saveAndBroadcast({ persist: true });
   });
 }
 
-for (const key of ["barDensity", "intensity", "glow", "smoothing", "yPosition"]) {
+for (const key of ["barDensity", "intensity", "glow", "smoothing", "yPosition", "beatSensitivity"]) {
   refs[key].addEventListener("input", () => {
     void saveAndBroadcast({ persist: false });
   });
