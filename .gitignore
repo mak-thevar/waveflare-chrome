@@ -14,3 +14,5 @@ dist/
 # Local secrets (never commit real analytics keys)
 .env
 .env.local
+
+chrome-ext-desc.txt
